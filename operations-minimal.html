@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://dwhlljqfredkiijrimwe.supabase.co; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; object-src 'none'; form-action 'none'">
+    <title>最小同期の照合｜カードアルバム</title>
+    <link rel="stylesheet" href="./operations-setup.css?v=20261123-v147">
+    <script defer src="./vendor/supabase.js"></script>
+    <script defer src="./operations.bundle.js?v=44b094cbc0c8" data-operation="minimal"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">カードアルバム · DB移行</p>
+        <h1>最小同期の状態を確認</h1>
+        <p>変更がある場合だけ最小情報を送り、登録者DBの同期状態を確認します。</p>
+      </header>
+      <section class="panel">
+        <h2>確認するDBを選択</h2>
+        <p>所持記録やQRの内容は送信しません。通常の管理画面のデザインは維持します。</p>
+        <p><a href="./operations-setup.html">管理者のログイン・二段階認証</a></p>
+        <div class="actions"><button type="button" class="secondary" id="reload">接続先を取得</button></div>
+        <label for="database">登録者DB</label>
+        <select id="database" disabled></select>
+        <div class="actions">
+          <button type="button" id="apply" disabled>選択したDBを確認</button>
+        </div>
+        <p class="actions"><button type="button" id="all" disabled>全DBを確認</button></p>
+      </section>
+      <p id="message" role="status" aria-live="polite">管理者の認証と接続先を確認しています…</p>
+      <section class="panel" id="result-panel" hidden>
+        <h2>照合結果</h2>
+        <label for="report">確認結果</label>
+        <textarea id="report" readonly rows="22" spellcheck="false"></textarea>
+        <div class="actions"><button type="button" id="copy">結果をコピー</button></div>
+      </section>
+    </main>
+  </body>
+</html>
