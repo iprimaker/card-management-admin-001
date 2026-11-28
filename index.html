@@ -6,13 +6,13 @@
     <meta content="noindex,nofollow" name="robots" />
     <title>カードアルバム管理</title>
     <link href="./icon.png" rel="icon" />
-    <link rel="stylesheet" href="./admin.bundle.css?v=ff4e3926a899" />
+    <link rel="stylesheet" href="./admin.bundle.css?v=f18d0e15eb6e" />
     <script src="./startup.js?v=20261117-admin-catalog-v1"></script>
     <script
       defer=""
       src="./vendor/supabase.js?v=20261117-admin-catalog-v1"
     ></script>
-    <script defer src="./admin.bundle.js?v=c80ba8db99fc"></script>
+    <script defer src="./admin.bundle.js?v=v181-admin-da83bdefdbde"></script>
     <link rel="apple-touch-icon" href="./icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="アルバム運営" />
@@ -653,10 +653,19 @@
 
           <article class="usage-panel">
             <h2>DB処理・通信の状況</h2>
-            <button id="reload-traffic">DB統計を確認</button>
+            <button id="reload-traffic">DB通信状況を取得</button>
+            <label class="traffic-auto"><input id="traffic-auto" type="checkbox"> この画面を表示中に5分ごとに取得</label>
             <p id="traffic-message" role="status"></p>
             <div class="usage-grid" id="traffic-totals"></div>
             <div class="usage-grid" id="traffic-chart"></div>
+            <h3>直近1時間のDB接続数</h3>
+            <p class="muted">5分枠ごとの取得時点の接続数です。未取得の枠は空欄です。このタブ内に記録します。</p>
+            <div id="traffic-history-chart" class="traffic-history" aria-hidden="true"></div>
+            <details id="traffic-history-details">
+              <summary>取得時刻と接続数の一覧</summary>
+              <table><thead><tr><th scope="col">5分枠</th><th scope="col">取得時刻</th><th scope="col">接続数</th></tr></thead>
+              <tbody id="traffic-history-rows"></tbody></table>
+            </details>
             <p class="muted">
               DB統計は累計値です。DB発HTTPは保持中の応答のみで、サイト全体の通信件数・転送量ではありません。
             </p>

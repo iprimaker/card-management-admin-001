@@ -345,7 +345,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
           Number.isInteger(status) && status >= 0 && status <= 599 ? status : 0,
         upstream: up,
         exception,
-        version: "v180-admin-r2",
+        version: "v181-admin",
         target_database: context.target || "unknown",
       };
       const dedup = JSON.stringify([who.database, who.scope, record]);
@@ -1625,6 +1625,13 @@ try {
       clearInterval(notificationTimer);
       clearInterval(syncProgressTimer);
       trafficLoadedAt = 0;
+      trafficPending = null;
+      clearTimeout(trafficTimer);
+      $("traffic-auto").checked = false;
+      $("reload-traffic").disabled = false;
+      $("traffic-message").textContent = "";
+      $("traffic-history-chart").replaceChildren();
+      $("traffic-history-rows").replaceChildren();
       syncRequestedUntil = 0;
       $("sync-progress-status").textContent = "";
       $("sync-progress-counts").replaceChildren();
@@ -4213,16 +4220,92 @@ try {
       }
     };
 
-    let trafficLoadedAt = 0,
-      trafficBusy = false;
+    const trafficInterval = 300000;
+    const trafficWindow = 12;
+    const trafficClock = new Intl.DateTimeFormat("ja-JP", {
+      timeZone: "Asia/Tokyo",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const trafficBucket = (time) => Math.floor(time / trafficInterval) * trafficInterval;
+    const trafficHistory = new Map();
+    let trafficLoadedAt = 0, trafficPending = null, trafficTimer = null;
+    function trafficKey() {
+      return "card-album:db-traffic:" + config.supabaseUrl + ":" + session?.user?.id;
+    }
+    function readTrafficHistory(key) {
+      if (trafficHistory.has(key)) return trafficHistory.get(key);
+      try {
+        const data = JSON.parse(sessionStorage.getItem(key) || "[]");
+        if (Array.isArray(data)) return data;
+      } catch {}
+      return [];
+    }
+    function drawTrafficHistory(result) {
+      const key = trafficKey();
+      const now = trafficBucket(Date.now());
+      const oldest = now - (trafficWindow - 1) * trafficInterval;
+      const points = new Map(
+        readTrafficHistory(key)
+          .filter((point) => Number.isFinite(point?.time) &&
+            Number.isInteger(point?.count) && point.count >= 0 &&
+            trafficBucket(point.time) >= oldest && trafficBucket(point.time) <= now)
+          .map((point) => [trafficBucket(point.time), point]),
+      );
+      if (result) {
+        const time = Date.parse(result.measured_at);
+        const count = result.database?.connections == null ? NaN : Number(result.database.connections);
+        const bin = trafficBucket(time);
+        if (bin >= oldest && bin <= now && Number.isInteger(count) && count >= 0)
+          points.set(bin, { time, count });
+        const data = [...points.values()];
+        trafficHistory.set(key, data);
+        try {
+          sessionStorage.setItem(key, JSON.stringify(data));
+        } catch {}
+      }
+      const max = Math.max(1, ...[...points.values()].map((point) => point.count));
+      const rows = [], bars = [];
+      for (let bin = oldest; bin <= now; bin += trafficInterval) {
+        const point = points.get(bin);
+        const label = trafficClock.format(bin);
+        bars.push(`<div class="traffic-bin"><span>${point?.count ?? "—"}</span><span class="traffic-bar${point ? "" : " missing"}" style="--bar-height:${point ? Math.max(3, point.count / max * 100) : 0}%"></span><small>${label}</small></div>`);
+        rows.push(`<tr><td>${label}</td><td>${point ? esc(timestamp(new Date(point.time).toISOString())) : "未取得"}</td><td>${point?.count ?? "—"}</td></tr>`);
+      }
+      $("traffic-history-chart").innerHTML = bars.join("");
+      $("traffic-history-rows").innerHTML = rows.join("");
+    }
+    function canSampleTraffic() {
+      return authorized && !$("admin-usage").hidden && !document.hidden &&
+        navigator.onLine !== false && $("traffic-auto").checked;
+    }
+    function scheduleTraffic() {
+      clearTimeout(trafficTimer);
+      if (!canSampleTraffic()) return;
+      const delay = Math.max(0, trafficLoadedAt + trafficInterval - Date.now());
+      trafficTimer = setTimeout(() => {
+        if (canSampleTraffic()) void loadTraffic();
+      }, delay);
+    }
     async function loadTraffic(current = generation) {
-      if (!authorized || trafficBusy || Date.now() - trafficLoadedAt < 300000)
+      if (!authorized || trafficPending) return;
+      if (navigator.onLine === false) {
+        $("traffic-message").textContent = "この端末はオフラインです。前回の取得結果を保持しています。";
         return;
-      trafficBusy = true;
+      }
+      if (trafficLoadedAt && Date.now() - trafficLoadedAt < trafficInterval) {
+        const next = trafficClock.format(trafficLoadedAt + trafficInterval);
+        $("traffic-message").textContent = `次に取得できる時刻は ${next} です。前回の取得結果を表示しています。`;
+        scheduleTraffic();
+        return;
+      }
+      const pending = {};
+      trafficPending = pending;
+      // Apply the same interval after success or failure.
+      trafficLoadedAt = Date.now();
+      clearTimeout(trafficTimer);
       $("reload-traffic").disabled = true;
       $("traffic-message").textContent = "通信統計を確認中…";
-      $("traffic-totals").replaceChildren();
-      $("traffic-chart").replaceChildren();
       try {
         const { data: result, error } = await db.rpc(
           "card_admin_database_traffic",
@@ -4230,7 +4313,7 @@ try {
         if (error) throw error;
         if (current !== generation || !authorized) return;
         if (!result?.database) throw Error("DB統計の応答を確認してください。");
-        trafficLoadedAt = Date.now();
+        drawTrafficHistory(result);
         const stats = result.database;
         const number = (value) => (Number(value) || 0).toLocaleString();
         $("traffic-totals").innerHTML =
@@ -4259,7 +4342,7 @@ try {
             );
         }
         $("traffic-message").textContent =
-          "取得日時：" +
+          "DB統計の取得成功 ／ 取得日時：" +
           timestamp(result.measured_at) +
           (stats.stats_reset
             ? " ／ DB統計の集計開始：" + timestamp(stats.stats_reset)
@@ -4284,13 +4367,24 @@ try {
           .join("");
       } catch (error) {
         if (current === generation && authorized)
-          $("traffic-message").textContent = errorText(error);
+          $("traffic-message").textContent = "DB統計の取得に失敗しました。 " + errorText(error);
       } finally {
-        trafficBusy = false;
-        $("reload-traffic").disabled = false;
+        if (trafficPending === pending) {
+          trafficPending = null;
+          $("reload-traffic").disabled = false;
+          scheduleTraffic();
+        }
       }
     }
     $("reload-traffic").onclick = () => loadTraffic();
+    $("traffic-auto").onchange = scheduleTraffic;
+    document.addEventListener("admin-page-changed", (event) => {
+      if (authorized && event.detail.page === "usage") drawTrafficHistory();
+      scheduleTraffic();
+    });
+    document.addEventListener("visibilitychange", scheduleTraffic);
+    window.addEventListener("online", scheduleTraffic);
+    window.addEventListener("offline", scheduleTraffic);
     $("reload-usage").onclick = () => {
       invalidateUsage();
       return loadUsage();
