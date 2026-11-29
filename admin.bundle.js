@@ -404,7 +404,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
         upstream: up,
         exception,
         version: /^v[0-9]{1,5}(?:-?r[0-9]{1,5})?$/.test(window.CARD_BUILD || "")
-          ? window.CARD_BUILD : "v181r2",
+          ? window.CARD_BUILD : "v181r4",
         target_database: context.target || "unknown",
       };
       // Timing and network state must not split the same failure into separate groups.
@@ -7438,21 +7438,80 @@ try {
     if (!["20","50","100","all"].includes(size) || !["2","3"].includes(columns)) throw Error("表示設定を確認してください。");
     return {type,q,filters,size,columns,explicit:["f","q","size","cols"].some(key=>params.has(key))};
   }
+  function roundNumber(label) {
+    return label.normalize("NFKC").match(/^(?:おねがい(?:アイプリ)?\s*)?([1-9]\d*)\s*(?:弾|だん)$/u)?.[1];
+  }
+  function parseShort(hash) {
+    if (hash.length > 24000) throw Error("URLが長すぎます。");
+    const [type, ...segments] = (hash.slice(1) || "aikatsu").split("/");
+    if (!Object.hasOwn(labels, type)) throw Error("指定されたシリーズを確認してください。");
+    const params = new URLSearchParams({type});
+    const filters = Object.create(null);
+    let round;
+    for (const segment of segments) {
+      if (type === "onegai" && /^[1-9]\d{0,5}$/.test(segment) && !round) {
+        round = segment;
+        continue;
+      }
+      const gummy = type === "onegai" && segment.match(/^gummy([1-9]\d*)$/);
+      if (gummy) {
+        (filters.series ||= []).push("アイプリカード♪コレクショングミ Vol." + gummy[1]);
+        continue;
+      }
+      const star = segment.match(/^rarity([1-4])$/);
+      if (star) {
+        (filters.rarity ||= []).push("☆" + String.fromCharCode(0xff10 + Number(star[1])));
+        continue;
+      }
+      const separator = segment.indexOf("=");
+      if (separator < 1) throw Error("URLの絞り込み条件を確認してください。");
+      const key = decodeURIComponent(segment.slice(0, separator));
+      const value = decodeURIComponent(segment.slice(separator + 1));
+      if (["q","size","cols"].includes(key)) {
+        if (params.has(key)) throw Error("URLの表示設定を確認してください。");
+        params.set(key, value);
+      } else {
+        (filters[key] ||= []).push(value);
+      }
+    }
+    if (round && filters.series) throw Error("弾数の指定が重複しています。");
+    params.set("f", JSON.stringify(cleanFilters(filters)));
+    return {...parse(params), round};
+  }
   function build(base, state) {
     const url = new URL(base);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost","127.0.0.1"].includes(url.hostname))) throw Error("一般サイトのURLを確認してください。");
     if (url.username || url.password) throw Error("一般サイトのURLを確認してください。");
-    url.search = "";url.hash = "";
-    url.searchParams.set("view","browse");url.searchParams.set("type",state.type);
-    if (state.q) url.searchParams.set("q",state.q);
-    url.searchParams.set("f",JSON.stringify(cleanFilters(state.filters || {})));
-    if (state.size && String(state.size)!=="20")url.searchParams.set("size",String(state.size));
-    if (state.columns && String(state.columns)!=="3")url.searchParams.set("cols",String(state.columns));
-    parse(url.searchParams);
-    if (url.href.length > 24000)throw Error("URLが長すぎます。選択項目を減らしてください。");
+    if (!Object.hasOwn(labels, state.type)) throw Error("指定されたシリーズを確認してください。");
+    const filters = cleanFilters(state.filters || {});
+    const segments = [state.type];
+    const round = state.type === "onegai" && filters.series?.length === 1 &&
+      roundNumber(filters.series[0]);
+    if (round && round.length <= 6) {
+      segments.push(round);
+      delete filters.series;
+    }
+    for (const [key, values] of Object.entries(filters)) {
+      for (const value of values) {
+        const star = key === "rarity" && value.match(/^☆([１-４])$/u);
+        const gummy = key === "series" && state.type === "onegai" &&
+          value.match(/^アイプリカード♪コレクショングミ Vol\.([1-9]\d*)$/u);
+        if (star) segments.push("rarity" + star[1].normalize("NFKC"));
+        else if (gummy) segments.push("gummy" + gummy[1]);
+        else segments.push(encodeURIComponent(key) + "=" + encodeURIComponent(value));
+      }
+    }
+    if (state.q) segments.push("q=" + encodeURIComponent(state.q));
+    if (state.size && String(state.size) !== "20") segments.push("size=" + encodeURIComponent(state.size));
+    if (state.columns && String(state.columns) !== "3") segments.push("cols=" + encodeURIComponent(state.columns));
+    url.pathname = url.pathname.replace(/(?:\/index\.html|\/)?$/, "/") + "view/";
+    url.search = "";
+    url.hash = segments.join("/");
+    parseShort(url.hash);
+    if (url.href.length > 24000) throw Error("URLが長すぎます。選択項目を減らしてください。");
     return url.href;
   }
-  window.CARD_BROWSE_LINKS = Object.freeze({labels,cleanFilters,parse,build});
+  window.CARD_BROWSE_LINKS = Object.freeze({labels,cleanFilters,parse,parseShort,roundNumber,build});
 })();
 
 /* Admin-owned form: filters are configured here; the generated link opens the public browse page. */
