@@ -7536,7 +7536,7 @@ window.ADMIN_WORKFLOW.mount(host => {
       if(!Array.isArray(result.data?.coordinates))throw Error("コーデ情報の形式を確認できません。");
       rows=result.data.coordinates.filter(c=>c.family===scope.slice(6));
     } else {
-      const catalog=await window.PUBLIC_CATALOG_CACHE.load(publicClient);
+      const catalog=await window.PUBLIC_CATALOG_CACHE.load(host.client());
       const patches=new Map(catalog.overrides.map(row=>[row.card_id,row.patch]));
       rows=catalog.cards.map(c=>({...c,...(patches.get(c.id)||{})})).filter(c=>scope==="aikatsu"?c.game==="aikatsu":c.game==="aipri"&&[scope,scope==="onegai"?"おねがい":"ひみつ"].includes(c.family));
     }
