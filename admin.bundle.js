@@ -7401,3 +7401,180 @@ try {
 } catch (error) {
   setTimeout(() => { throw error; }, 0);
 }
+
+/* Public browse URLs contain presentation filters only, never account/session data. */
+(() => {
+  if (window.CARD_BROWSE_LINKS) return;
+  const labels = Object.freeze({aikatsu:"アイカツ！アンコール",onegai:"おねがいアイプリ",himitsu:"ひみつのアイプリ",
+    "verse-onegai":"おねがいアイプリバース","verse-himitsu":"ひみつのアイプリバース","verse-primagi":"ワッチャプリマジ！",
+    "all-cardlist":"アイカツ！","all-stars":"アイカツスターズ！","all-friends":"アイカツフレンズ！",
+    "all-onparade":"アイカツオンパレード！","all-planet":"アイカツプラネット！","all-academy":"アイカツアカデミー！"});
+  const keys = new Set(["series","type","rarity","category","brand","character","variant","songs","group","primagi-verse-compat"]);
+  function cleanFilters(input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("絞り込み条件の形式を確認してください。");
+    if (Object.keys(input).length > 24) throw Error("絞り込み条件が多すぎます。");
+    const result = Object.create(null);
+    for (const [key, value] of Object.entries(input)) {
+      if (!keys.has(key) && !(key.startsWith("archive:") && key.length > 8 && key.length <= 100)) throw Error("絞り込み項目を確認してください。");
+      const choices = Array.isArray(value) ? value : [value];
+      if (choices.length > 32 || choices.some(s => typeof s !== "string" || s.length > 500 || /[\u0000-\u001f]/.test(s))) throw Error("絞り込み条件を確認してください。");
+      const values = [...new Set(choices.filter(Boolean))];
+      if (values.length) result[key] = values;
+    }
+    if (JSON.stringify(result).length > 6000) throw Error("条件が長すぎます。選択項目を減らしてください。");
+    return result;
+  }
+  function parse(params) {
+    const type = params.get("type") || "aikatsu";
+    if (!Object.hasOwn(labels,type)) throw Error("指定されたシリーズを確認してください。");
+    const q = params.get("q") || "";
+    if (q.length > 500 || /[\u0000-\u001f]/.test(q)) throw Error("検索語を確認してください。");
+    const raw = params.get("f");
+    if (raw && raw.length > 6000) throw Error("絞り込み条件が長すぎます。");
+    let filters;
+    try { filters = cleanFilters(raw ? JSON.parse(raw) : {}); }
+    catch { throw Error("URLの絞り込み条件を確認してください。"); }
+    const size = params.get("size") || "20", columns = params.get("cols") || "3";
+    if (!["20","50","100","all"].includes(size) || !["2","3"].includes(columns)) throw Error("表示設定を確認してください。");
+    return {type,q,filters,size,columns,explicit:["f","q","size","cols"].some(key=>params.has(key))};
+  }
+  function build(base, state) {
+    const url = new URL(base);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost","127.0.0.1"].includes(url.hostname))) throw Error("一般サイトのURLを確認してください。");
+    if (url.username || url.password) throw Error("一般サイトのURLを確認してください。");
+    url.search = "";url.hash = "";
+    url.searchParams.set("view","browse");url.searchParams.set("type",state.type);
+    if (state.q) url.searchParams.set("q",state.q);
+    url.searchParams.set("f",JSON.stringify(cleanFilters(state.filters || {})));
+    if (state.size && String(state.size)!=="20")url.searchParams.set("size",String(state.size));
+    if (state.columns && String(state.columns)!=="3")url.searchParams.set("cols",String(state.columns));
+    parse(url.searchParams);
+    if (url.href.length > 24000)throw Error("URLが長すぎます。選択項目を減らしてください。");
+    return url.href;
+  }
+  window.CARD_BROWSE_LINKS = Object.freeze({labels,cleanFilters,parse,build});
+})();
+
+/* Admin-owned form: filters are configured here; the generated link opens the public browse page. */
+window.ADMIN_WORKFLOW.mount(host => {
+  "use strict";
+  const anchor = document.getElementById("guest-browse-controls")?.closest("article");
+  if (!anchor) return;
+  const root = document.createElement("article");
+  root.className = "usage-panel browse-url-builder";
+  root.id = "admin-browse-url-builder";
+  root.innerHTML = `<h2>閲覧専用URLを発行</h2>
+    <p class="muted">シリーズ・検索語・絞り込み条件を設定できます。発行したURLは「ログインせずに利用」のページを開きます。</p>
+    <form><div class="browse-builder-settings"><label>表示するシリーズ<select data-scope></select></label>
+    <label>フリーワード<input data-query maxlength="500" placeholder="カード名・番号など"></label>
+    <label>表示件数<select data-size><option value="20">20件</option><option value="50">50件</option><option value="100">100件</option><option value="all">すべて</option></select></label>
+    <label>スマホの列数<select data-columns><option value="3">3列</option><option value="2">2列</option></select></label></div>
+    <button type="button" data-load>絞り込み項目を読み込む</button>
+    <p class="muted">各項目は複数選択できます。未選択の項目は「すべて」です。</p>
+    <div class="browse-builder-fields" data-fields></div>
+    <div class="browse-builder-actions"><button type="submit" class="primary" data-issue>この条件でURLを発行</button><button type="button" data-clear>条件を解除</button></div></form>
+    <label>発行した閲覧専用URL<textarea data-url rows="3" readonly placeholder="発行するとここに表示されます"></textarea></label>
+    <div class="browse-builder-actions"><button type="button" data-copy disabled>URLをコピー</button><a data-open target="_blank" rel="noopener noreferrer" hidden>発行したページを確認</a></div>
+    <p data-status role="status"></p><p class="muted">このURLは公開データの初期表示条件を指定します。閲覧者は条件を変更できます。閲覧停止設定・カードの公開設定は引き続き適用されます。</p>`;
+  anchor.after(root);
+  const style=document.createElement("style");
+  style.textContent=`#admin-browse-url-builder .browse-builder-settings,#admin-browse-url-builder .browse-builder-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}#admin-browse-url-builder label{display:grid;gap:6px;min-width:0}#admin-browse-url-builder input,#admin-browse-url-builder select,#admin-browse-url-builder textarea{width:100%;max-width:100%;box-sizing:border-box}#admin-browse-url-builder select[multiple]{min-height:112px}#admin-browse-url-builder .browse-builder-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}#admin-browse-url-builder textarea{font-size:12px;overflow-wrap:anywhere}@media(max-width:600px){#admin-browse-url-builder .browse-builder-settings,#admin-browse-url-builder .browse-builder-fields{grid-template-columns:minmax(0,1fr)}}`;
+  document.head.append(style);
+  const $=selector=>root.querySelector(selector),api=window.CARD_BROWSE_LINKS;
+  const publicClient=window.supabase.createClient(host.config.supabaseUrl,host.config.supabaseKey,{
+    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:"card-admin-browse-public-catalog"},
+  });
+  const cache=new Map(); let sequence=0,loadedScope="",loading=false,controller=null;
+  for (const [key,label] of Object.entries(api.labels)) {
+    const option=document.createElement("option");option.value=key;option.textContent=label;$("[data-scope]").append(option);
+  }
+  const values=value=>Array.isArray(value)?value:value?[value]:[];
+  const fieldSchema=(scope,items)=>scope.startsWith("all-")?
+    [["series",scope==="all-academy"?"収録区分":"弾数"],...[...new Set(items.flatMap(c=>Object.keys(c.details||{})))].filter(key=>!["だん数","カード名","カードナンバー","カードNo."].includes(key)).map(key=>["archive:"+key,key])]:
+    scope.startsWith("verse-")?[["series",scope==="verse-primagi"?"章":"弾数"],["group",scope==="verse-primagi"?"入手方法":"ガチャ・キャンペーン"],...(scope==="verse-primagi"?[["primagi-verse-compat","アイプリバース対応"]]:[])]:
+    scope==="aikatsu"?[["series","弾数"],["type","タイプ"],["rarity","レアリティ"],["category","カテゴリ"],["brand","ブランド"],["character","キャラクター"],["variant","カードの種類"]]:
+    [["series","弾数"],["character","キャラクター"],["rarity","レアリティ"],["songs","遊べる曲"]];
+  function songValue(value) {
+    let song=String(value||"").trim();const personal=song.match(/^(.+?のひみつマイソング♪)/u);if(personal)return personal[1];
+    song=song.replace(/(?:～|〜)まんかい\s*ver\.?[～〜]?/giu,"");
+    while(/[（(][^()（）]*[）)]\s*$/u.test(song))song=song.replace(/\s*[（(][^()（）]*[）)]\s*$/u,"");
+    return song.replace(/^わいるど[☆★]?すたー/u,"わいるどすたー").trim();
+  }
+  function rarity(card) {
+    const code=String(card.code||"").normalize("NFKC").trim().toUpperCase();
+    if(card.game==="aipri") {
+      if(/^OP-?132$/.test(code))return "SP";
+      if(code.endsWith("P"))return "パラレル";
+      if(/^(?:AP(?:R)?\d+|OA\d+)M-\d+/.test(code))return "ミラクル";
+    }
+    const raw=String(card.rarity||"記載なし").normalize("NFKC").trim();
+    const n=/^[★☆]{1,4}$/.test(raw)?raw.length:raw.match(/^[★☆]\s*([1-4])$/)?.[1];
+    return n?"☆"+String.fromCharCode(0xff10+Number(n)):card.rarity||"記載なし";
+  }
+  function fieldValues(card,key,scope) {
+    if(key.startsWith("archive:"))return values(card.details?.[key.slice(8)]).length?values(card.details[key.slice(8)]):["未取得"];
+    if(key==="series")return scope.startsWith("verse-")?values(card.appearances).map(a=>a.series):values(card.series);
+    if(key==="group")return values(card.appearances).map(a=>a.group);
+    if(key==="rarity")return [rarity(card)];
+    if(key==="songs")return values(card.songs).map(songValue);
+    return values(card[key]);
+  }
+  function dirty() { $("[data-url]").value="";$("[data-copy]").disabled=true;$("[data-open]").hidden=true;$("[data-open]").removeAttribute("href"); }
+  function publicBase() { return new URL(host.config.publicSiteUrl||window.APP_CONFIG.publicSiteUrl); }
+  async function source(scope,signal) {
+    const stored=cache.get(scope);if(stored&&Date.now()-stored.time<300000)return stored.rows;
+    let rows;
+    if(scope.startsWith("all-")) {
+      const url=new URL("assets/aikatsu-all/"+scope.slice(4)+".json?v=20261030-all-assets-v2",publicBase());
+      const response=await fetch(url,{credentials:"omit",cache:"force-cache",signal});if(!response.ok)throw Error("カード情報を取得できませんでした。");
+      const data=await response.json();if(data.system!==scope.slice(4)||!Array.isArray(data.cards))throw Error("カード情報の形式を確認できません。");
+      rows=data.cards.map(c=>({...c,game:"aikatsu",rarity:values(c.details?.["レアリティ"]).join(" ／ ")}));
+    } else if(scope.startsWith("verse-")) {
+      let query=publicClient.rpc("card_verse_catalog_family_cached",{p_family:scope.slice(6),p_version:null});
+      if(typeof query.abortSignal==="function")query=query.abortSignal(signal);
+      const result=await query;if(result.error)throw result.error;
+      if(!Array.isArray(result.data?.coordinates))throw Error("コーデ情報の形式を確認できません。");
+      rows=result.data.coordinates.filter(c=>c.family===scope.slice(6));
+    } else {
+      const catalog=await window.PUBLIC_CATALOG_CACHE.load(publicClient);
+      const patches=new Map(catalog.overrides.map(row=>[row.card_id,row.patch]));
+      rows=catalog.cards.map(c=>({...c,...(patches.get(c.id)||{})})).filter(c=>scope==="aikatsu"?c.game==="aikatsu":c.game==="aipri"&&[scope,scope==="onegai"?"おねがい":"ひみつ"].includes(c.family));
+    }
+    return rows;
+  }
+  async function loadFields() {
+    if(!host.authorized()||loading)return;
+    const ticket=++sequence,scope=$("[data-scope]").value,current=window.ADMIN_WORKFLOW.checkpoint(host);
+    controller?.abort();controller=new AbortController();const ownController=controller;
+    const timer=setTimeout(()=>ownController.abort(),15000);loading=true;$("[data-load]").disabled=true;loadedScope="";dirty();$("[data-fields]").replaceChildren();$("[data-status]").textContent="絞り込み項目を読み込み中…";
+    try {
+      const rows=await source(scope,ownController.signal);
+      if(ticket!==sequence||!current()||ownController.signal.aborted)return;
+      cache.set(scope,{rows,time:Date.now()});
+      for(const [key,caption] of fieldSchema(scope,rows)) {
+        const choices=key==="primagi-verse-compat"?["対応コーデ（全パーツ）","一部パーツのみ対応","公式一覧に掲載なし・未確認"]:
+          [...new Set(rows.flatMap(c=>fieldValues(c,key,scope)).filter(v=>typeof v==="string"&&v))].sort((a,b)=>b.localeCompare(a,"ja",{numeric:true}));
+        const label=document.createElement("label");label.append(document.createTextNode(caption));const select=document.createElement("select");select.multiple=true;select.size=4;select.dataset.browseFilter=key;
+        for(const value of choices){const option=document.createElement("option");option.value=option.textContent=value;select.append(option)}
+        label.append(select);$("[data-fields]").append(label);
+      }
+      loadedScope=scope;$("[data-status]").textContent="条件を選んで「この条件でURLを発行」を押してください。";
+    } catch(error) {if(ticket===sequence&&current()&&!ownController.signal.aborted)$("[data-status]").textContent=host.errorText(error);else if(ticket===sequence&&current())$("[data-status]").textContent="読み込みを中断しました。もう一度お試しください。";}
+    finally {clearTimeout(timer);if(ticket===sequence){loading=false;$("[data-load]").disabled=false;}}
+  }
+  $("[data-load]").onclick=loadFields;
+  $("[data-scope]").onchange=()=>{controller?.abort();sequence++;loadedScope="";loading=false;$("[data-load]").disabled=false;dirty();$("[data-fields]").replaceChildren();$("[data-status]").textContent="絞り込みを使う場合は項目を読み込んでください。";};
+  root.querySelector("form").addEventListener("change",dirty);$("[data-query]").oninput=dirty;
+  root.querySelector("form").onsubmit=event=>{
+    event.preventDefault();if(!host.authorized()||loading)return;
+    try {
+      const filters=Object.create(null);for(const select of root.querySelectorAll("[data-browse-filter]")){const chosen=[...select.selectedOptions].map(option=>option.value);if(chosen.length)filters[select.dataset.browseFilter]=chosen;}
+      const scope=$("[data-scope]").value;if(Object.keys(filters).length&&loadedScope!==scope)throw Error("絞り込み項目を読み込んでください。");
+      const url=api.build(publicBase().href,{type:scope,q:$("[data-query]").value.trim(),filters,size:$("[data-size]").value,columns:$("[data-columns]").value});
+      $("[data-url]").value=url;$("[data-copy]").disabled=false;$("[data-open]").href=url;$("[data-open]").hidden=false;$("[data-status]").textContent="閲覧専用URLを発行しました。";
+    }catch(error){$("[data-status]").textContent=error.message||"条件を確認してください。";}
+  };
+  $("[data-clear]").onclick=()=>{for(const option of root.querySelectorAll("[data-browse-filter] option"))option.selected=false;$("[data-query]").value="";dirty();};
+  $("[data-copy]").onclick=async()=>{if(!host.authorized()||!$("[data-url]").value)return;try{await navigator.clipboard.writeText($("[data-url]").value);$("[data-status]").textContent="URLをコピーしました。";}catch{$("[data-url]").focus();$("[data-url]").select();$("[data-status]").textContent="URLを選択しました。コピーしてください。";}};
+  document.addEventListener("admin-session-reset",()=>{controller?.abort();sequence++;cache.clear();loadedScope="";loading=false;$("[data-load]").disabled=false;root.querySelector("form").reset();$("[data-fields]").replaceChildren();$("[data-status]").textContent="";dirty();});
+});
