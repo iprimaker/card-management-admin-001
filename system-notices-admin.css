@@ -1,0 +1,7 @@
+#system-notices-admin{grid-column:1/-1;margin:0;padding:24px;border:1px solid var(--line,#e6dbe3);border-radius:18px;scroll-margin-top:24px}
+#system-notices-admin h3{margin:0 0 10px;font-size:20px}#system-notices-admin>p{font-size:13px;line-height:1.8;color:var(--muted,#756c80)}
+#system-notices-admin form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+#system-notices-admin label{display:grid;gap:6px;font-size:13px}#system-notices-admin :is(input,textarea,select){box-sizing:border-box;width:100%;min-width:0;font:inherit;padding:10px;border:1px solid var(--line,#e6dbe3);border-radius:9px;background:#fff;color:inherit}
+#system-notices-admin form label:has(textarea),#system-notices-admin form>div{grid-column:1/-1}#system-notices-admin [data-list]{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}#system-notices-admin [data-list] button{font-size:13px;text-align:left}
+#system-notices-admin [data-history-output]{max-height:320px;overflow:auto;font-size:12px}#system-notices-admin [data-status]{min-height:1.6em}#system-notices-admin button{min-height:40px}#system-notices-admin>label{max-width:240px}
+@media(max-width:600px){#system-notices-admin{padding:18px}#system-notices-admin form{grid-template-columns:minmax(0,1fr)}}
