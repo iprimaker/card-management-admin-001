@@ -58,7 +58,10 @@ const CARD_ERROR_OPERATIONS_V180 = [
   "card_admin_verse_list",
   "card_admin_verse_save",
   "card_album_change_quantity",
+  "card_quantity_operation_status_v24",
+  "card_album_change_quantity_once",
   "card_album_clear_quantity",
+  "card_album_clear_quantity_once",
   "card_album_command_execute",
   "card_album_command_prepare",
   "card_album_delete_self",
@@ -82,6 +85,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
   "card_album_share_delete",
   "card_album_share_issue",
   "card_album_share_notify",
+  "card_album_site_status",
   "card_album_share_read",
   "card_album_share_restore",
   "card_album_share_set_scope",
@@ -90,6 +94,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
   "card_album_shares",
   "card_album_touch_activity",
   "card_all_change_quantity",
+  "card_all_change_quantity_once",
   "card_all_favorites",
   "card_all_ownership",
   "card_all_set_favorite",
@@ -131,6 +136,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
   "card_verse_catalog_family_cached",
   "card_verse_catalog_related_count",
   "card_verse_change_quantity",
+  "card_verse_change_quantity_once",
   "card_verse_coordinate_ownership",
   "card_verse_coordinates",
   "card_verse_favorites",
@@ -152,8 +158,30 @@ const CARD_ERROR_OPERATIONS_V180 = [
   "use strict";
   if (window.CARD_DIAGNOSTICS) return;
   const operations = new Set(CARD_ERROR_OPERATIONS_V180);
+  const readRPCs = new Set([
+    "card_quantity_operation_status_v24",
+    "card_visibility_display_catalog",
+    "card_album_maintenance_warning_schedule",
+    "card_album_share_read",
+    "card_album_login_identifier",
+    "card_album_registration_status_v3",
+    "card_album_shard_status_v1",
+    "card_admin_maintenance_warning_save",
+  "card_album_archive_summary_v181",
+  "card_ops_admin_runtime_status_v147",
+  "card_visibility_admin_save",
+  "card_visibility_admin_state",
+  "is_card_admin",
+]);
+  let leavingPage = false;
+  window.addEventListener("pagehide", () => { leavingPage = true; });
+  window.addEventListener("pageshow", () => { leavingPage = false; });
   const OPS = "https://dwhlljqfredkiijrimwe.supabase.co";
-  const KEY = "sb_publishable_DI0p9r9UnHDZXryphpWCxg_ZhO8Bc8u";
+  const relays = new Map([
+    ["main", ["https://lwbzwxoilpwouwnjgsed.supabase.co", "sb_publishable_jlUX1NvdSld0LhweVMuUBg_nKQZ_xPG"]],
+    ["A", ["https://jalviddujtkkjniawytl.supabase.co", "sb_publishable_Q2Mvjn5JCjvA3ilgU1sSDQ_ZshVcevN"]],
+    ["operations", [OPS, "sb_publishable_DI0p9r9UnHDZXryphpWCxg_ZhO8Bc8u"]],
+  ]);
   const nativeFetch = window.fetch.bind(window),
     seen = new Map(),
     recent = [];
@@ -178,6 +206,8 @@ const CARD_ERROR_OPERATIONS_V180 = [
     "over_request_rate_limit",
     "over_email_send_rate_limit",
     "session_expired",
+    "session_not_found",
+    "user_not_found",
     "refresh_token_not_found",
     "refresh_token_already_used",
     "PGRST301",
@@ -196,6 +226,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
     "42P01",
     "42703",
     "57014",
+    "PT503",
     "53300",
     "57P01",
   ]);
@@ -222,26 +253,31 @@ const CARD_ERROR_OPERATIONS_V180 = [
       )
     );
   }
-  function operationsClaims(bearer) {
-    if (!/^Bearer eyJ[A-Za-z0-9_.-]+$/.test(bearer)) return null;
+  function tokenClaims(bearer, source) {
+    if (!/^Bearer eyJ[A-Za-z0-9_.-]{10,8189}$/.test(bearer)) return null;
     try {
-      const payload = JSON.parse(
-        atob(bearer.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
-      );
-      if (payload.iss === OPS + "/auth/v1" && payload.role === "authenticated")
-        return payload;
-    } catch {}
-    return null;
+      const claims = JSON.parse(atob(bearer.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      const url = relays.get(source)?.[0];
+      return url && claims.iss === url + "/auth/v1" && claims.role === "authenticated" ? claims : null;
+    } catch {
+      return null;
+    }
   }
   function identity(context) {
-    const session = window.CARD_VISIBILITY_ADMIN_HOST?.session?.();
-    const candidate = context.bearer || "";
-    const claims = operationsClaims(candidate);
-    if (claims) return { database: "operations", bearer: candidate, scope: claims.sub };
-    const current = session?.access_token ? "Bearer " + session.access_token : "";
+    const cfg = window.APP_CONFIG || {};
+    const host = window.CARD_SHARE_HOST || window.CARD_CONTACT_HOST || window.CARD_VISIBILITY_ADMIN_HOST;
+    const session = host?.session?.();
+    const selected = cfg.operationsAdmin ? "operations" : window.CARD_DB?.key || "main";
+    const requestBearer = context.bearer || "";
+    const requestClaims = tokenClaims(requestBearer, context.target);
+    // A request token can only return to its own project's relay.
+    if (requestClaims && (context.target !== "operations" || cfg.operationsAdmin)) {
+      return { database: context.target, bearer: requestBearer, scope: requestClaims.sub || "anonymous" };
+    }
+    const bearer = session?.access_token ? "Bearer " + session.access_token : "";
     return {
-      database: "operations",
-      bearer: operationsClaims(current) ? current : "",
+      database: selected,
+      bearer: tokenClaims(bearer, selected) ? bearer : "",
       scope: session?.user?.id || "anonymous",
     };
   }
@@ -287,36 +323,34 @@ const CARD_ERROR_OPERATIONS_V180 = [
     }
   }
   function sendReport(record, who) {
-      const currentMinute = Math.floor(Date.now() / 60000);
-      if (currentMinute !== minute) {
-        minute = currentMinute;
-        perMinute = 0;
-      }
-      if (++perMinute <= 10) {
-        const bearer = who.bearer;
-        const headers = {
-          "Content-Type": "application/json",
-          apikey: KEY,
-          ...(bearer ? { Authorization: bearer } : {}),
-        };
-        const controller = new AbortController(),
-          timer = setTimeout(() => controller.abort(), 20000);
-        void nativeFetch(OPS + "/functions/v1/error-report-relay", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ report: record }),
-          signal: controller.signal,
-          credentials: "omit",
-          cache: "no-store",
-          keepalive: true,
-          redirect: "error",
-        })
-          .then((response) => {
-            response.body?.cancel().catch(() => {});
-          })
-          .catch(() => {})
-          .finally(() => clearTimeout(timer));
-      }
+    const relay = relays.get(who.database);
+    if (!relay) return;
+    const currentMinute = Math.floor(Date.now() / 60000);
+    if (currentMinute !== minute) {
+      minute = currentMinute;
+      perMinute = 0;
+    }
+    if (++perMinute > 10) return;
+    const [url, key] = relay;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 22000);
+    void nativeFetch(url + "/functions/v1/error-report-relay", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: key,
+        ...(who.bearer ? { Authorization: who.bearer } : {}),
+      },
+      body: JSON.stringify({ report: record }),
+      signal: controller.signal,
+      credentials: "omit",
+      cache: "no-store",
+      keepalive: true,
+      redirect: "error",
+    })
+      .then(response => response.body?.cancel().catch(() => {}))
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
   }
   function flush(entry) {
     clearTimeout(entry.timer);
@@ -347,7 +381,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
       )
         return null;
       const existing = receiptPattern.exec(
-        typeof error === "string" ? error : error?.message || "",
+        typeof error === "string" ? error : error?.card_receipt || error?.message || "",
       );
       if (existing) return existing[0];
       if (transportException(error, context.signal) === "AbortError") return null;
@@ -402,7 +436,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
         upstream: up,
         exception,
         version: /^v[0-9]{1,5}(?:-?r[0-9]{1,5})?$/.test(window.CARD_BUILD || "")
-          ? window.CARD_BUILD : "v181r6",
+          ? window.CARD_BUILD : window.CARD_BUILD,
         target_database: context.target || "unknown",
       };
       // Timing and network state must not split the same failure into separate groups.
@@ -413,10 +447,13 @@ const CARD_ERROR_OPERATIONS_V180 = [
         timeout_ms: Math.max(0, Math.min(3600000, Number(telemetry.timeout_ms) || 0)),
         online: navigator.onLine !== false,
         visibility: document.hidden ? "hidden" : "visible",
-        operation_kind: ["read", "write"].includes(telemetry.operation_kind) ? telemetry.operation_kind : "unknown",
+        operation_kind: ["read", "write", "auth", "static"].includes(telemetry.operation_kind) ? telemetry.operation_kind : stage === "resource" ? "static" : "unknown",
         abort_reason: ["timeout", "superseded", "cancelled"].includes(telemetry.abort_reason) ? telemetry.abort_reason : "none",
         client_request_id: /^[0-9a-f-]{36}$/i.test(telemetry.client_request_id || "") ? telemetry.client_request_id : "",
         server_request_id: /^[A-Za-z0-9_-]{1,128}$/.test(telemetry.server_request_id || "") ? telemetry.server_request_id : "",
+        operation_id: /^[0-9a-f-]{36}$/i.test(telemetry.operation_id || "") ? telemetry.operation_id : "",
+        save_outcome: telemetry.operation_kind === "write" ? "unconfirmed" : "not_applicable",
+        first_seen: new Date().toISOString(), last_seen: new Date().toISOString(),
         occurrences: 1, retry_count: 0, retry_outcome: "not_retried",
       };
       if (context.stage === "response" && !status) {
@@ -428,6 +465,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
       const previous = seen.get(dedup);
       if (previous && Date.now() - previous.time < 60000) {
         previous.record.telemetry.occurrences = Math.min(10000, previous.record.telemetry.occurrences + 1);
+        previous.record.telemetry.last_seen = new Date().toISOString();
         changed(previous);
         return previous.receipt;
       }
@@ -455,13 +493,10 @@ const CARD_ERROR_OPERATIONS_V180 = [
     if (credentials(error) || window.CARD_ERROR?.isExpected?.(error))
       return null;
     const text = typeof error === "string" ? error : error?.message || "";
-    if (receiptPattern.test(text)) return receiptPattern.exec(text)[0];
+    const existing = receiptPattern.exec(error?.card_receipt || text);
+    if (existing) return existing[0];
     if (
-      typeof error === "string" &&
-      (!/できません|失敗|エラー|error|failed/i.test(text) ||
-        /入力してください|同意|入力内容|上限|期限切れ|メンテナンス中は|ログインしてください|再ログインしてください/.test(
-          text,
-        ))
+      typeof error === "string" && !/画像|image|canvas|blob|カメラ|camera|localStorage|sessionStorage/.test(text)
     )
       return null;
     const stage = /画像|image|canvas|blob/i.test(text)
@@ -540,15 +575,22 @@ const CARD_ERROR_OPERATIONS_V180 = [
       return nativeFetch(input, options);
     }
     const began = performance.now();
+    let operationID = "";
+    try {
+      if (typeof options.body === "string" && operation.endsWith("_once"))
+        operationID = JSON.parse(options.body).p_operation_id || "";
+    } catch {}
     const clientRequestID = crypto.randomUUID();
     const method = (options.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
     const isRead = method === "GET" || method === "HEAD" ||
-      /(?:_list|_status|_load|_count|_counts|_cached|_my_inventory|_my_id|_ownership|_favorites|_trade_requests)$/.test(operation);
+      (url.pathname.startsWith("/rest/v1/rpc/") && (readRPCs.has(operation) ||
+        /(?:_list|_status|_load|_count|_counts|_cached|_my_inventory|_my_id|_ownership|_favorites|_trade_requests)$/.test(operation)));
     const signal = options.signal ?? (input instanceof Request ? input.signal : null);
     const telemetry = (response) => ({
       duration_ms: performance.now() - began,
-      timeout_ms: signal?.reason?.name === "TimeoutError" ? (Number(signal.reason.timeoutMs) || 0) : 0,
-      operation_kind: isRead ? "read" : "write",
+      timeout_ms: window.CARD_NETWORK?.timeoutFor(signal) || Number(signal?.reason?.timeoutMs) || 0,
+      operation_kind: url.pathname.startsWith("/auth/v1/") ? "auth" : isRead ? "read" : "write",
+      operation_id: operationID,
       abort_reason: signal?.aborted ? (signal.reason?.name === "TimeoutError" ? "timeout" :
         signal.reason?.message === "CardAlbumSuperseded" ? "superseded" : "cancelled") : "none",
       client_request_id: clientRequestID,
@@ -569,7 +611,8 @@ const CARD_ERROR_OPERATIONS_V180 = [
             window.CARD_ERROR?.isExpected?.(data)
           )
             return response;
-          const receipt = report(
+          const originalReceipt = receiptPattern.exec(data?.card_receipt || data?.message || "")?.[0];
+          const receipt = originalReceipt || report(
             { code, status: response.status },
             { operation, stage: "response", target: target(url), bearer, telemetry: telemetry(response) },
           );
@@ -608,8 +651,8 @@ const CARD_ERROR_OPERATIONS_V180 = [
       return response;
     } catch (error) {
       const name = transportException(error, signal) || error?.name;
-      if (name !== "AbortError")
-        report({ name, code: error?.code }, {
+      if (name !== "AbortError" && (!leavingPage || name === "TimeoutError")) {
+        const receipt = report({ name, code: error?.code }, {
           operation,
           stage: "request",
           target: target(url),
@@ -617,6 +660,8 @@ const CARD_ERROR_OPERATIONS_V180 = [
           signal,
           telemetry: telemetry(),
         });
+        try { if (receipt && error) error.card_receipt = receipt; } catch {}
+      }
       throw error;
     }
   };
@@ -646,10 +691,14 @@ const CARD_ERROR_OPERATIONS_V180 = [
     if (!query || typeof query.then !== "function") return query;
     if (queries.has(query)) return queries.get(query);
     let flight;
-    const run = () =>
-      (flight ||= Promise.resolve(query).then((result) => {
+    const run = () => {
+      const began = performance.now();
+      const clientRequestID = crypto.randomUUID();
+      return (flight ||= Promise.resolve(query).then((result) => {
         if (
           !result?.error ||
+          receiptPattern.test(result.error.card_receipt || result.error.message || "") ||
+          (leavingPage && result.status === 0 && transportException(result.error, query.signal) !== "TimeoutError") ||
           transportException(result.error, query.signal) === "AbortError" ||
           credentials(result.error) ||
           result.error.message === "CARD_ALBUM_MAINTENANCE"
@@ -664,6 +713,13 @@ const CARD_ERROR_OPERATIONS_V180 = [
           stage: "response",
           signal: query.signal,
           target: target(new URL(query.url || origin)),
+          telemetry: {
+            duration_ms: performance.now() - began,
+            timeout_ms: window.CARD_NETWORK?.timeoutFor(query.signal) || 0,
+            client_request_id: clientRequestID,
+            operation_kind: readRPCs.has(operation) ||
+              /(?:_list|_status|_load|_count|_counts|_cached|_my_inventory|_my_id|_ownership|_favorites|_trade_requests)$/.test(operation) ? "read" : "write",
+          },
         });
         if (!receipt) return result;
         return {
@@ -677,6 +733,7 @@ const CARD_ERROR_OPERATIONS_V180 = [
           },
         };
       }));
+    };
     const proxy = new Proxy(query, {
       get(object, key) {
         if (key === "then") return (yes, no) => run().then(yes, no);
@@ -729,12 +786,18 @@ const CARD_ERROR_OPERATIONS_V180 = [
     clients.set(client, proxy);
     return proxy;
   }
-  window.CARD_DIAGNOSTICS = Object.freeze({ report, feedback, wrapClient, retryOutcome });
+  function quantityOutcome(id, outcome) {
+    if (!["saved", "not_saved", "unconfirmed"].includes(outcome)) return;
+    for (const entry of seen.values()) {
+      if (entry.record.telemetry.operation_id !== id) continue;
+      entry.record.telemetry.save_outcome = outcome;
+      changed(entry);
+    }
+  }
+  window.CARD_DIAGNOSTICS = Object.freeze({ report, feedback, wrapClient, retryOutcome, quantityOutcome });
 })();
 
-} catch (error) {
-  setTimeout(() => { throw error; }, 0);
-}
+} catch (error) { setTimeout(() => { throw error; }, 0); }
 
 /* ===== config.js ===== */
 try {
@@ -5382,6 +5445,11 @@ window.ADMIN_WORKFLOW.mount((host) => {
     const code = String(row.upstream_code || "");
     const exception = row.exception_name;
     const result = (origin, severity, cause) => ({ origin, severity, cause });
+    if (["superseded", "cancelled"].includes(telemetry.abort_reason))
+      return result("操作に伴う通信中断", "対象外", "画面遷移やキャンセルで終了した通信です。");
+    if (telemetry.save_outcome === "unconfirmed" ||
+        (!status && telemetry.operation_kind === "write"))
+      return result("保存結果の照合が必要", "要確認", "操作IDと現在の所持数を照合してください。");
     if (telemetry.retry_outcome === "recovered")
       return result("自動再試行で回復", "低", "読み取りの再試行で回復しました。最初の失敗原因を確定するものではありません。");
     if (!status && telemetry.online === false)
@@ -5392,8 +5460,10 @@ window.ADMIN_WORKFLOW.mount((host) => {
       return result("保存結果を確認できない", "要確認", "応答未確認でもサーバー側で保存済みの可能性があります。現在値を照合し、加算APIを安易に再送しないでください。");
     if (status === 429 || /^over_.+_rate_limit$/.test(code))
       return result("サーバー側の応答", "中", "リクエスト制限に達しました。負荷や利用頻度を確認してください。");
+    if (code === "57014" || exception === "TimeoutError")
+      return result("待機時間超過・DB中断", "中", "タイムアウトを検出しました。同時刻のDBログと再試行結果を確認してください。");
     if (status >= 500 || /^(PGRST00[012]|53[0-9A-Z]{3}|57P0[123]|08[0-9A-Z]{3})$/.test(code))
-      return result("サーバー・DB側の可能性が高い", "高", "サービスまたはデータベースの障害の可能性があります。複数利用者での発生と稼働状況を確認してください。");
+      return result("サーバー・DB側の応答", "中", "サービスまたはデータベースの障害の可能性があります。複数利用者での発生と稼働状況を確認してください。");
     if (code === "57014")
       return result("DB側で中断", "中", "SQL処理が中断されました。実行時間やキャンセルの理由をDBログで確認してください。");
     if (status === 401 || status === 403 || code === "42501" || /^PGRST30[123]$/.test(code))
@@ -5417,9 +5487,10 @@ window.ADMIN_WORKFLOW.mount((host) => {
     return result("判定保留", "要確認", "この記録だけでは原因と影響範囲を判断できません。操作名と同時刻の記録を照合してください。");
   }
   const root = document.getElementById("admin-errors");
-  root.innerHTML = `<div class="section-heading"><div><h1>エラー記録</h1><p class="muted">全登録者DBの記録を運営DBで管理します。保存期限は最大7日です。</p></div><div class="error-actions"><button type="button" data-refresh>更新</button><button type="button" data-export>最新1000件をJSONで保存</button></div></div>
+  root.innerHTML = `<div class="section-heading"><div><h1>エラー記録</h1><p class="muted">全登録者DBの記録を運営DBで管理します。保存期限は最大7日です。</p></div><div class="error-actions"><button type="button" data-refresh>更新</button><button type="button" data-export>最新1000件をJSONで保存</button><button type="button" data-aggregate>最新1000件を集計</button></div></div>
  <form class="error-search"><label>エラーコード・確認コード・アルバムID<input name="query" maxlength="100" placeholder="E-… またはアルバムID" autocomplete="off"></label><label>登録者DB<select name="database"><option value="all">すべて</option><option value="operations">運営管理</option></select></label><button type="submit" class="primary">検索</button></form>
  <p role="status" data-status></p><p class="muted">ブラウザからの報告は、原因を確定した記録ではありません。認証ログなどと照合してください。判定と深刻度は記録からの目安です。JSONは全登録者DBが対象で、本人確認済みのアルバムIDを含む場合があります。</p>
+ <details data-aggregate-results hidden><summary>最新1000件の集計</summary><div data-aggregate-content></div></details>
  <div data-records></div><div class="pagination"><button type="button" data-prev>前へ</button><span data-page></span><button type="button" data-next>次へ</button></div>
  <details class="error-dictionary"><summary>エラー分類と対処方法の一覧（管理者専用）</summary><div data-dictionary></div></details>`;
   const $ = (s) => root.querySelector(s),
@@ -5456,7 +5527,49 @@ window.ADMIN_WORKFLOW.mount((host) => {
     if (!Array.isArray(data?.records)) throw Error("応答形式を確認できません。");
     return data;
   }
-  async function exportRecords() {
+  function renderAggregate(rows) {
+    const panel = $("[data-aggregate-content]");
+    panel.replaceChildren();
+    const users = new Set(rows.map(row => row.user_id).filter(Boolean));
+    const recovered = rows.filter(row => row.telemetry?.retry_outcome === "recovered").length;
+    const retried = rows.filter(row => ["recovered", "failed"].includes(row.telemetry?.retry_outcome)).length;
+    const unconfirmed = rows.filter(row => row.telemetry?.save_outcome === "unconfirmed" ||
+      (!row.http_status && row.telemetry?.operation_kind === "write" &&
+       row.telemetry?.save_outcome !== "saved")).length;
+    panel.append(text("p", "対象 " + rows.length + "件 ／ 確認可能な影響利用者 " + users.size +
+      "人 ／ 再試行回復率 " + (retried ? (100 * recovered / retried).toFixed(1) + "%" : "未記録") +
+      " ／ 保存結果未確認 " + unconfirmed + "件"));
+    for (const [label, select] of [
+      ["ビルド", row => row.app_version],
+      ["接続先DB", row => row.target_database],
+      ["操作", row => row.operation],
+      ["深刻度", row => assess(row).severity],
+      ["5分単位（記録件数・確認可能な利用者数）", row => {
+        const time = Date.parse(row.created_at);
+        return Number.isFinite(time) ? host.timestamp(new Date(Math.floor(time / 300000) * 300000).toISOString()) : "未記録";
+      }],
+    ]) {
+      const groups = new Map();
+      for (const row of rows) {
+        const key = select(row) || "未記録";
+        if (!groups.has(key)) groups.set(key, { count: 0, users: new Set() });
+        const item = groups.get(key);
+        item.count++;
+        if (row.user_id) item.users.add(row.user_id);
+      }
+      const details = document.createElement("details");
+      details.append(text("summary", label));
+      const list = document.createElement("dl");
+      for (const [key, item] of [...groups].sort((a,b) => b[1].count - a[1].count))
+        line(list, key, item.count + "件 ／ " + item.users.size + "人");
+      details.append(list);
+      panel.append(details);
+    }
+    const container = $("[data-aggregate-results]");
+    container.hidden = false;
+    container.open = true;
+  }
+  async function exportRecords(download = true) {
     if (!host.authorized() || busy) return;
     const ticket = ++epoch;
     const checkpoint = window.ADMIN_WORKFLOW.checkpoint(host);
@@ -5481,6 +5594,11 @@ window.ADMIN_WORKFLOW.mount((host) => {
       const sorted = [...rows.values()]
         .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))
         .slice(0, exportLimit);
+      renderAggregate(sorted);
+      if (!download) {
+        status.textContent = sorted.length + "件を集計しました。";
+        return;
+      }
       const payload = {
         schema_version: 2,
         scope: "all",
@@ -5570,6 +5688,10 @@ window.ADMIN_WORKFLOW.mount((host) => {
           ["同種の発生回数", row.telemetry?.occurrences || 1],
           ["読み取り再試行回数", row.telemetry?.retry_count ?? "未記録"],
           ["読み取り再試行結果", ({not_retried:"再試行なし",recovered:"回復",failed:"回復せず"})[row.telemetry?.retry_outcome] || "未記録"],
+          ["保存操作ID", row.telemetry?.operation_id || "未記録"],
+          ["保存結果", ({saved:"保存済み",not_saved:"未保存",unconfirmed:"未確認",not_applicable:"対象外"})[row.telemetry?.save_outcome] || "未記録"],
+          ["初回発生", row.telemetry?.first_seen ? host.timestamp(row.telemetry.first_seen) : host.timestamp(row.created_at)],
+          ["最終発生", row.telemetry?.last_seen ? host.timestamp(row.telemetry.last_seen) : "未記録"],
           ["通信識別子", row.telemetry?.client_request_id || "未記録"],
           ["サーバー応答識別子", row.telemetry?.server_request_id || "未取得（応答・公開ヘッダーを確認）"],
           ["検証アカウント", row.telemetry?.test_account === true ? "検証用（サーバーで本人確認済み）" : "指定なし・未確認"],
@@ -5622,7 +5744,8 @@ window.ADMIN_WORKFLOW.mount((host) => {
     offset = 0;
     load();
   };
-  $("[data-export]").onclick = exportRecords;
+  $("[data-export]").onclick = () => exportRecords();
+  $("[data-aggregate]").onclick = () => exportRecords(false);
   $("[data-refresh]").onclick = () => load();
   $("[data-prev]").onclick = () => {
     offset = Math.max(0, offset - pageSize);
@@ -5657,6 +5780,8 @@ window.ADMIN_WORKFLOW.mount((host) => {
     query = "";
     database = "all";
     form.reset();
+    $("[data-aggregate-content]").replaceChildren();
+    $("[data-aggregate-results]").hidden = true;
     $("[data-records]").replaceChildren();
     $("[data-dictionary]").replaceChildren();
     $("[data-status]").textContent = "";
