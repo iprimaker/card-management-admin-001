@@ -3593,6 +3593,7 @@ try {
         "operations",
         "verse",
         "announcements",
+        "system-notices",
       ])
         $("admin-" + id).hidden =
           id !== page && !(id === "cards" && page === "manual");

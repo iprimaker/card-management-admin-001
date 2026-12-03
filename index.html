@@ -7,15 +7,15 @@
     <title>カードアルバム管理</title>
     <link href="./icon.png" rel="icon" />
     <link rel="stylesheet" href="./admin.bundle.css?v=v181r24-ff4e3926a899" />
-    <script defer src="./network.js?v=v181r46-3c18a119fb39"></script>
+    <script defer src="./network.js?v=v181r52-df0e0990ea08"></script>
     <script src="./startup.js?v=v181r24-3091b0e2dc22"></script>
     <script
       defer=""
       src="./vendor/supabase.js?v=v181r24-b27f5113a6f7"
     ></script>
-    <script defer src="./admin.bundle.js?v=v181r25-621c4d1a247b"></script>
-    <script defer src="./system-notices-admin.js?v=v181r46-70bc6a2ef635"></script>
-    <link rel="stylesheet" href="./system-notices-admin.css?v=v181r46-df89b64dc3bd">
+    <script defer src="./admin.bundle.js?v=v181r52-cc2e0d80ff31"></script>
+    <script defer src="./system-notices-admin.js?v=v181r52-9ff4eb91b5a3"></script>
+    <link rel="stylesheet" href="./system-notices-admin.css?v=v181r52-bd535552dd4c">
     <link rel="stylesheet" href="./system-notices-preview.css?v=v181r46-5c92209ed7d2">
     <link rel="apple-touch-icon" href="./icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -206,7 +206,7 @@
               d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2"
             ></path></svg
           >運営管理</button
-        ><button type="button" data-page="announcements">
+        ><button type="button" data-page="system-notices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>システム通知</span></button><button type="button" data-page="announcements">
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -733,11 +733,11 @@
           </div>
         </section>
         <p id="admin-message" role="status"></p>
+        <section id="admin-system-notices" hidden aria-label="システム通知"></section>
         <section id="admin-operations" hidden="">
           <div class="section-heading">
             <h1>運営管理</h1>
             <button type="button" id="reload-operations">状態を更新</button>
-            <button type="button" id="system-notices-open">システム通知管理</button>
           </div>
           <p class="muted">一般サイトの運用と、新規登録の受付を管理します。</p>
           <div class="operations-scope">
