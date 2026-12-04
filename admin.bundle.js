@@ -3405,7 +3405,7 @@ try {
         $("announcement-list").innerHTML = [...announcementRows.values()]
           .map(
             (row) =>
-              `<article class="announcement-admin-card"><div class="announcement-admin-meta"><span class="announcement-kind ${row.kind}">${row.kind === "notice" ? "お知らせ" : "更新情報"}</span>${row.important ? '<span class="important-tag">重要</span>' : ""}<span class="announcement-state ${row.published ? "published" : "draft"}">${row.published ? "公開中" : "非公開"}</span><time>${esc(timestamp(row.posted_at))}</time></div><h2>${esc(row.title)}</h2><div class="editor-actions"><button type="button" data-announcement-edit="${esc(row.id)}">編集</button><button type="button" class="danger" data-announcement-delete="${esc(row.id)}">削除</button></div></article>`,
+              `<article class="announcement-admin-card"><div class="announcement-admin-meta"><span class="announcement-kind ${row.kind === "notice" ? "notice" : "update"}">${row.kind === "notice" ? "お知らせ" : "更新情報"}</span>${row.important ? '<span class="important-tag">重要</span>' : ""}<span class="announcement-state ${row.published ? "published" : "draft"}">${row.published ? "公開中" : "非公開"}</span><time>${esc(timestamp(row.posted_at))}</time></div><h2>${esc(row.title)}</h2><div class="editor-actions"><button type="button" data-announcement-edit="${esc(row.id)}">編集</button><button type="button" class="danger" data-announcement-delete="${esc(row.id)}">削除</button></div></article>`,
           )
           .join("");
         $("announcement-message").textContent = announcementRows.size
