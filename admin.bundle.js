@@ -1518,6 +1518,8 @@ try {
         ...(targets === undefined ? {} : { targets }),
       }),
     statistics: async () => (await edge({ action: "statistics" })).data,
+    cardStatisticsCatalog: async () => (await edge({action:"card_statistics_catalog"})).data,
+    cardStatisticsReport: async (args) => (await edge({action:"card_statistics_report",args})).data,
   });
 })();
 } catch (error) {

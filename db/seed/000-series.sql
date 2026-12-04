@@ -1,0 +1,1 @@
+insert into card_private.statistics_series_v1(scope,title,sort_order) values ('aikatsu','アイカツ！アンコール',1),('onegai','おねがいアイプリ',2),('himitsu','ひみつのアイプリ',3),('all-cardlist','アイカツ！',10),('all-stars','アイカツスターズ！',11),('all-friends','アイカツフレンズ！',12),('all-onparade','アイカツオンパレード！',13),('all-planet','アイカツプラネット！',14),('all-academy','アイカツアカデミー！',15);
