@@ -6720,11 +6720,11 @@ window.ADMIN_WORKFLOW.mount((host) => {
 <form>
 <section class="editor-section">
 <h3>1. 公開日時</h3>
-<p>承認済みの設定は、開始日時から公開日時まで適用します。日本時間で入力してください。非表示項目がなければ公開日時は空欄にできます。</p>
+<p>承認済みの設定は、開始日時から公開日時まで適用します。日本時間で入力してください。公開日時は空欄にできます。空欄の場合は「公開日時未定」と表示し、解除するまで非表示を続けます。</p>
 <div class="field-grid">
 <label>非表示を開始する日時<input type="datetime-local" name="starts_at" step="60" required>
 </label>
-<label>公開する日時<input type="datetime-local" name="ends_at" step="60" required>
+<label>公開する日時<input type="datetime-local" name="ends_at" step="60">
 </label>
 </div>
 </section>
@@ -6818,9 +6818,9 @@ window.ADMIN_WORKFLOW.mount((host) => {
       return "公開中";
     const start = Date.parse(review.starts_at),
       end = Date.parse(review.ends_at);
-    if (!Number.isFinite(start) || !Number.isFinite(end))
+    if (!Number.isFinite(start) || review.ends_at && !Number.isFinite(end))
       return "日時の確認が必要";
-    if (end <= now) return "公開中";
+    if (Number.isFinite(end) && end <= now) return "公開中";
     if (start > now) return "制限予定";
     return "制限中";
   }
@@ -6930,7 +6930,7 @@ window.ADMIN_WORKFLOW.mount((host) => {
     const hiding = ["hide_image", "hide_name", "hide_details"].filter(
       (key) => f[key].checked,
     );
-    f.ends_at.required = f.state.value === "approved" && hiding.length > 0;
+    f.ends_at.required = false;
     const names = {
       hide_image: "画像",
       hide_name: "名前",
@@ -6938,7 +6938,7 @@ window.ADMIN_WORKFLOW.mount((host) => {
     };
     const until = f.ends_at.value
       ? f.ends_at.value.replace("T", " ") + "（日本時間）"
-      : "公開日時未設定";
+      : "未定";
     $("[data-preview]").textContent =
       f.state.value === "rejected"
         ? "公開制限を解除します。登録済みの情報は削除しません。"
@@ -7068,12 +7068,9 @@ window.ADMIN_WORKFLOW.mount((host) => {
       for (const key of ["hide_image", "hide_name", "hide_details"])
         input[key] = f[key].checked;
       if (
-        !input.starts_at ||
-        (input.state === "approved" &&
-          (input.hide_image || input.hide_name || input.hide_details) &&
-          !input.ends_at)
+        !input.starts_at
       )
-        throw Error("開始日時と公開日時を入力してください。");
+        throw Error("開始日時を入力してください。");
       if (input.ends_at && input.ends_at <= input.starts_at)
         throw Error("公開日時は開始日時より後にしてください。");
     } catch (error) {
