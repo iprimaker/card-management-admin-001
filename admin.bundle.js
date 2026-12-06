@@ -1746,6 +1746,7 @@ try {
       adminPrivateRequests.clear();
       clearMfaPanel();
       authorized = false;
+      document.dispatchEvent(new Event("admin-auth-changed"));
       $("invitation-url").value = "";
       $("invitation-result").hidden = true;
       $("invitation-list").replaceChildren();
@@ -2105,6 +2106,7 @@ try {
       }
       $("admin-auth-message").textContent = "";
       authorized = true;
+      document.dispatchEvent(new Event("admin-auth-changed"));
       adminPresenceLoggingOut = false;
       adminPresenceSent = 0;
       recordAdminPresence();
@@ -2752,7 +2754,7 @@ try {
         usersRefreshBusy = false;
       }
     }
-    setInterval(() => refreshAccountStatus(), 30000);
+    window.CARD_PAGE_LIFECYCLE.repeat(() => refreshAccountStatus(), 30000);
     document.querySelectorAll("[data-user-state]").forEach(
       (button) =>
         (button.onclick = () => {
@@ -6827,7 +6829,7 @@ window.ADMIN_WORKFLOW.mount((host) => {
   function scheduleTransition() {
     clearTimeout(transitionTimer);
     transitionTimer = null;
-    if (root.hidden || !host.authorized()) return;
+    if (document.hidden || root.hidden || !host.authorized()) return;
     const now = Date.now();
     let next = Infinity;
     for (const review of reviews.values()) {
@@ -6846,7 +6848,7 @@ window.ADMIN_WORKFLOW.mount((host) => {
     if (Number.isFinite(next))
       transitionTimer = setTimeout(
         () => {
-          if (!host.authorized() || root.hidden) return;
+          if (document.hidden || !host.authorized() || root.hidden) return;
           paintList();
           if (selectedId)
             $("[data-state]").textContent = reviewStatus(selected);
@@ -7183,7 +7185,8 @@ window.ADMIN_WORKFLOW.mount((host) => {
     $("[data-empty]").hidden = false;
   });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && !root.hidden && host.authorized()) {
+    if(document.hidden){clearTimeout(transitionTimer);return;}
+    if (!root.hidden && host.authorized()) {
       paintList();
       scheduleTransition();
     }
@@ -7474,13 +7477,14 @@ try {
 (() => {
   'use strict';
   const format=value=>value?new Date(Date.parse(value)+9*3600000).toISOString().slice(0,16):'';
-  let host, panel, loaded=false, wasAuthorized=false, busy=false;
+  let host, panel, loaded=false, wasAuthorized=false, busy=false, loadPending=false, dirty=false;
   function mount() {
     const anchor=document.getElementById('maintenance-controls');
     if(!anchor)return false;
     panel=document.createElement('section');panel.className='maintenance-warning-admin';
     panel.innerHTML='<h3>メンテナンスの事前通知</h3><p>開始20分前から一般サイト全体に警告を表示します。日時は日本時間です。</p><form><label>開始予定日時<input name="start" type="datetime-local" required></label><label>終了予定日時（未定の場合は空欄）<input name="end" type="datetime-local"></label><label>詳細に表示する追加案内（任意）<textarea name="message" rows="3" maxlength="2000"></textarea></label><div class="maintenance-warning-admin-actions"><button class="primary" type="submit">通知予定を保存</button><button type="button" data-cancel>通知予定を解除</button></div></form><p role="status" data-status aria-live="polite"></p><p class="maintenance-warning-admin-note">この設定は予告通知用です。実際のメンテナンス開始・解除は、上のメンテナンスモードで操作してください。</p>';
     anchor.after(panel);
+    panel.querySelector('form').addEventListener('input',()=>{dirty=true;});
     panel.querySelector('form').onsubmit=event=>{event.preventDefault();save(true);};
     panel.querySelector('[data-cancel]').onclick=()=>save(false);
     return true;
@@ -7488,14 +7492,16 @@ try {
   const status=text=>{panel.querySelector('[data-status]').textContent=text;};
   const setBusy=value=>{busy=value;panel.querySelectorAll('input,textarea,button').forEach(el=>el.disabled=value);};
   function fill(data) {
+    dirty=false;
     const form=panel.querySelector('form');form.elements.start.value=format(data.starts_at);form.elements.end.value=format(data.ends_at);form.elements.message.value=data.message||'';
     status(data.enabled?'通知予定を登録しています。開始20分前から表示します。':'通知予定は登録されていません。');
   }
   async function load() {
-    setBusy(true);
+    if(loadPending||busy||dirty||document.hidden||!host.authorized())return;
+    loadPending=true;setBusy(true);
     try {const {data,error}=await host.client().rpc('card_album_maintenance_warning_schedule');if(error)throw error;if(!host.authorized())return;fill(data);loaded=true;}
     catch {status('通知予定を読み込めませんでした。初回SQLの実行と接続状況を確認し、画面を開き直してください。');}
-    finally {setBusy(!host.authorized());}
+    finally {loadPending=false;setBusy(!host.authorized());}
   }
   async function save(enabled) {
     if(busy||!host.authorized())return;
@@ -7511,15 +7517,19 @@ try {
     }catch{status('保存できませんでした。管理者権限・初回SQLの実行・接続状況を確認してください。');}
     finally{setBusy(!host.authorized());}
   }
-  const timer=setInterval(()=>{
+  function syncMaintenanceEditor(){
     host=window.CARD_VISIBILITY_ADMIN_HOST;
     if(!host?.client||!host?.authorized)return;
     if(!panel&&!mount())return;
     const authorized=host.authorized();
-    if(!authorized){if(wasAuthorized){loaded=false;panel.querySelector('form').reset();status('管理者としてログインしてください。');}setBusy(true);}
-    else if(!wasAuthorized){loaded=false;load();}
+    if(!authorized){if(wasAuthorized){loaded=false;dirty=false;panel.querySelector('form').reset();status('管理者としてログインしてください。');}setBusy(true);}
+    else {if(!wasAuthorized&&!loadPending)setBusy(false);if(!loaded&&!document.hidden&&!busy)load();}
     wasAuthorized=authorized;
-  },1000);
+  }
+  document.addEventListener("admin-auth-changed",syncMaintenanceEditor);
+  document.addEventListener("admin-host-ready",syncMaintenanceEditor);
+  document.addEventListener("admin-page-changed",syncMaintenanceEditor);
+  window.CARD_PAGE_LIFECYCLE.watch(()=>{syncMaintenanceEditor();if(wasAuthorized&&loaded&&!dirty&&!document.getElementById("admin-operations").hidden)void load();});
 
 })();
 } catch (error) {
@@ -7873,3 +7883,4 @@ window.ADMIN_WORKFLOW.mount(host => {
   $("[data-copy]").onclick=async()=>{if(!host.authorized()||!$("[data-url]").value)return;try{await navigator.clipboard.writeText($("[data-url]").value);$("[data-status]").textContent="URLをコピーしました。";}catch{$("[data-url]").focus();$("[data-url]").select();$("[data-status]").textContent="URLを選択しました。コピーしてください。";}};
   document.addEventListener("admin-session-reset",()=>{controller?.abort();sequence++;cache.clear();loadedScope="";loading=false;$("[data-load]").disabled=false;root.querySelector("form").reset();$("[data-fields]").replaceChildren();$("[data-status]").textContent="";dirty();});
 });
+
