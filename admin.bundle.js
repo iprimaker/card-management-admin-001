@@ -2116,7 +2116,7 @@ try {
       $("admin-account").textContent =
         (session.user.user_metadata?.nickname || "管理者") + "の管理画面";
       cardPage = 1;
-      showPage("users");
+      showPage(restoredAdminPage(session.user.id));
       refreshContactNotification();
       notificationTimer = null;
     }
@@ -3572,7 +3572,22 @@ try {
       }
     };
 
+    const adminReloadKey = "card-admin:reload-view:v1:" + new URL(config.supabaseUrl).hostname;
+    const adminPages = new Set(["visibility", "cards", "manual", "users", "imports", "logs", "contacts", "usage", "statistics", "errors", "operations", "verse", "announcements", "system-notices"]);
+    let adminCurrentPage = "users";
+    window.addEventListener("pagehide", () => {
+      if (!authorized || !session?.user?.id || !adminPages.has(adminCurrentPage)) return;
+      try { sessionStorage.setItem(adminReloadKey, JSON.stringify({user:session.user.id, page:adminCurrentPage, at:Date.now()})); } catch {}
+    });
+    function restoredAdminPage(user) {
+      let saved;
+      try { saved=JSON.parse(sessionStorage.getItem(adminReloadKey)||"null"); sessionStorage.removeItem(adminReloadKey); } catch {}
+      return performance.getEntriesByType("navigation")[0]?.type === "reload" &&
+        saved?.user === user && Number.isFinite(saved.at) && Date.now()-saved.at >= 0 && Date.now()-saved.at < 1800000 && adminPages.has(saved.page)
+        ? saved.page : "users";
+    }
     function showPage(page) {
+      if (!adminPages.has(page)) return false;
       if (!requireAdminAction()) return;
       if (
         !document.dispatchEvent(
@@ -3583,6 +3598,7 @@ try {
         )
       )
         return false;
+      adminCurrentPage = page;
       history.replaceState(null, "", "#" + page);
       for (const id of [
         "visibility",
@@ -3837,6 +3853,7 @@ try {
       .forEach((b) => (b.onclick = () => showPage(b.dataset.page)));
     db.auth.onAuthStateChange((event, next) => {
       if (event === "SIGNED_OUT") {
+        try { sessionStorage.removeItem(adminReloadKey); } catch {}
         warnAdminLogin();
         generation++;
         session = null;
