@@ -3973,9 +3973,6 @@ tbody td {
   .ops-connection-top {
     align-items: flex-start;
   }
-  .ops-connection-status {
-    display: none;
-  }
   #admin-users .shard-panel {
     padding: 16px;
   }

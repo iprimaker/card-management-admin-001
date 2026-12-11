@@ -1082,7 +1082,7 @@ try {
 
 /* ===== operations-connection.js ===== */
 try {
-/* One operations identity; explicit, fixed registrant database per page. */
+/* One operations identity and an explicitly selected registrant database. */
 (() => {
   "use strict";
   const config = window.APP_CONFIG;
@@ -1220,19 +1220,16 @@ try {
         !result.databases.length ||
         !result.databases.every(
           (row) =>
+            row && typeof row.label === "string" && row.label &&
             /^(main|[A-Z])$/.test(row.key) &&
             row.prefix === (row.key === "main" ? "" : row.key),
         )
       ) {
         throw Error("登録者DBの一覧の形式を確認してください。");
       }
-      if (!result.databases.some((row) => row.key === selected)) {
-        throw Error(
-          "選択中のDBが現在の接続先にありません。DB設定を確認してください。",
-        );
-      }
       if (atEpoch !== epoch) throw Error("ログイン状態が変更されました。");
       entries = result.databases;
+      if (!entries.some((row) => row.key === selected)) selected = "";
       return entries;
     })();
     registryFlight = flight;
@@ -1274,7 +1271,8 @@ try {
         return { data: await contactsRPC(name, args), error: null };
       }
       await registry();
-      if (atEpoch !== epoch) throw Error("ログイン状態が変更されました。");
+      if (atEpoch !== epoch) throw Error("操作対象が変更されました。");
+      if (!selected) throw Error("操作する登録者DBを選択してください。");
       const values = { ...args };
       if (selected !== "main" && typeof values.p_query === "string") {
         const query = values.p_query.normalize("NFKC").trim().toUpperCase();
@@ -1486,17 +1484,17 @@ try {
       )
     )
       return false;
-    // Reload clears all forms, modal targets, caches, and notifications across every feature.
-    sessionStorage.setItem(storageKey, key);
-    location.reload();
+    selected = key;
+    try { sessionStorage.setItem(storageKey, key); } catch {}
+    document.dispatchEvent(new Event("admin-database-changed"));
     return true;
   }
 
-  document.addEventListener("admin-session-reset", () => {
+  document.addEventListener("admin-session-reset", (event) => {
     ++epoch;
     for (const request of requests) request.abort();
     requests.clear();
-    entries = [];
+    if (!event.detail?.databaseChanged) entries = [];
     registryFlight = null;
     listedUsers.clear();
     contactCursors.clear();
@@ -1739,8 +1737,10 @@ try {
     const message = (text) => {
       $("admin-message").textContent = text;
     };
-    function hidePrivateData() {
-      document.dispatchEvent(new Event("admin-session-reset"));
+    function hidePrivateData({ databaseChanged = false, checkingAccess = false } = {}) {
+      document.dispatchEvent(new CustomEvent("admin-session-reset", {
+        detail: { databaseChanged },
+      }));
       invalidateUsage();
       for (const controller of adminPrivateRequests) controller.abort();
       adminPrivateRequests.clear();
@@ -1776,6 +1776,16 @@ try {
       $("sync-progress-counts").replaceChildren();
       $("sync-progress-time").textContent = "";
       userRows.clear();
+      usersTotal = 0;
+      usersCheckedAt = null;
+      $("users-checked-at").textContent = "";
+      $("user-page").textContent = "";
+      $("user-result-count").textContent = "";
+      $("user-prev").disabled = $("user-next").disabled = true;
+      document.querySelectorAll("[data-user-state] b").forEach(count => {
+        count.textContent = "—";
+      });
+      $("usage-measured").textContent = "";
       usageSnapshot = null;
       usageFetchedAt = detailsFetchedAt = 0;
       for (const id of [
@@ -1837,7 +1847,7 @@ try {
       message("");
       $("admin-app").hidden = true;
       $("admin-nav").hidden = true;
-      $("admin-auth").hidden = false;
+      $("admin-auth").hidden = databaseChanged || checkingAccess;
       for (const id of [
         "user-list",
         "log-list",
@@ -1907,6 +1917,7 @@ try {
       panel.innerHTML =
         '<span class="eyebrow">SECURITY</span><h2>管理者の２段階認証</h2><p data-mfa-help></p><div data-mfa-enrollment hidden><img data-mfa-qr alt="認証アプリ登録用のQRコード"><label>手動登録用キー<input data-mfa-secret type="text" readonly autocomplete="off" spellcheck="false"></label><small>QRコードやキーは他の人に送らないでください。認証アプリのバックアップ方法も確認してください。</small></div><label data-mfa-factor-wrap hidden>認証アプリ<select data-mfa-factor></select></label><button type="button" class="primary" data-mfa-enroll>認証アプリを登録する</button><form data-mfa-form hidden><label>認証アプリの６桁コード<input data-mfa-code type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button type="submit" class="primary" data-mfa-verify>コードを確認して進む</button></form><p data-mfa-message role="status"></p><button type="button" data-mfa-cancel>ログアウトして戻る</button>';
       $("admin-auth-message").before(panel);
+      $("admin-auth").hidden = false;
       const find = (q) => panel.querySelector(q);
       const alive = () =>
         session?.user?.id === user && mfaOwner === user && panel.isConnected;
@@ -2071,7 +2082,7 @@ try {
     async function checkAccessUnsafe(next) {
       const current = ++generation;
       session = next;
-      hidePrivateData();
+      hidePrivateData({ checkingAccess: !!session });
       if (!session) {
         requireAdminAction();
         return;
@@ -2081,13 +2092,16 @@ try {
       try {
         result = await db.rpc("card_admin_mfa_identity");
       } catch (error) {
-        if (current === generation)
+        if (current === generation) {
+          $("admin-auth").hidden = false;
           $("admin-auth-message").textContent = errorText(error);
+        }
         return;
       }
       const { data, error } = result;
       if (current !== generation) return;
       if (error || data !== true) {
+        $("admin-auth").hidden = false;
         $("admin-auth-message").textContent = error
           ? "権限を確認できません。" + errorText(error)
           : "このアカウントには管理者権限がありません。管理者権限の移行・設定を確認してください。";
@@ -2100,25 +2114,30 @@ try {
         if (finalCheck.error || finalCheck.data !== true)
           throw Error("管理者権限を確認できませんでした。");
       } catch (error) {
-        if (current === generation)
+        if (current === generation) {
+          $("admin-auth").hidden = false;
           $("admin-auth-message").textContent = errorText(error);
+        }
         return;
       }
       $("admin-auth-message").textContent = "";
-      authorized = true;
-      document.dispatchEvent(new Event("admin-auth-changed"));
       adminPresenceLoggingOut = false;
       adminPresenceSent = 0;
+      openAdmin(restoredAdminPage(session.user.id));
       recordAdminPresence();
+      notificationTimer = null;
+    }
+    function openAdmin(page) {
+      authorized = true;
       $("admin-auth").hidden = true;
       $("admin-app").hidden = false;
       $("admin-nav").hidden = false;
       $("admin-account").textContent =
         (session.user.user_metadata?.nickname || "管理者") + "の管理画面";
       cardPage = 1;
-      showPage(restoredAdminPage(session.user.id));
+      showPage(page);
+      document.dispatchEvent(new Event("admin-auth-changed"));
       refreshContactNotification();
-      notificationTimer = null;
     }
     async function readAll(table, columns) {
       const rows = [];
@@ -3588,6 +3607,12 @@ try {
         saved?.user === user && Number.isFinite(saved.at) && Date.now()-saved.at >= 0 && Date.now()-saved.at < 1800000 && adminPages.has(saved.page)
         ? saved.page : "users";
     }
+    document.addEventListener("admin-database-changed", () => {
+      if (!authorized || !session?.user?.id) return;
+      generation++;
+      hidePrivateData({ databaseChanged: true });
+      openAdmin(adminCurrentPage);
+    });
     function showPage(page) {
       if (!adminPages.has(page)) return false;
       if (!requireAdminAction()) return;
@@ -3869,7 +3894,7 @@ try {
         } else {
           generation++;
           session = next;
-          hidePrivateData();
+          hidePrivateData({ checkingAccess: true });
           setTimeout(() => {
             if (session?.user?.id === next.user.id)
               checkAccess(next).catch((e) => {
@@ -5088,11 +5113,12 @@ try {
     box.className = "ops-connection";
     box.hidden = true;
     box.innerHTML =
-      '<div class="ops-connection-top"><label>登録者DB<select aria-label="管理する登録者DB" disabled></select></label><span class="ops-connection-status" role="status"></span></div>';
+      '<div class="ops-connection-top"><label>接続先登録者DB<select aria-label="管理する登録者DB" disabled></select></label><span class="ops-connection-status" role="status"></span><button type="button" hidden>再取得</button></div>';
 
     root.prepend(box);
     const select = box.querySelector("select");
     const status = box.querySelector("[role=status]");
+    const retry = box.querySelector("button");
     const syncNotice = document.createElement("p");
     syncNotice.setAttribute("role", "status");
     syncNotice.className = "ops-sync-notice";
@@ -5105,31 +5131,38 @@ try {
       }
     });
     let registryEpoch = 0;
-    let activePage = location.hash.slice(1);
     async function activate() {
       if (!host.authorized()) return;
-      box.hidden = !["users", "usage"].includes(activePage);
+      box.hidden = false;
+      retry.hidden = true;
       const ticket = ++registryEpoch;
+      if (!select.options.length) status.textContent = "接続先を確認中…";
       try {
         const entries = await window.CARD_OPS_ADMIN.registry();
         if (ticket !== registryEpoch || !host.authorized()) return;
-        select.replaceChildren(
-          ...entries.map((entry) => {
-            const option = document.createElement("option");
-            option.value = entry.key;
-            option.textContent = entry.label;
-            return option;
-          }),
-        );
-        select.value = window.CARD_OPS_ADMIN.database();
+        const selected = window.CARD_OPS_ADMIN.database();
+        select.replaceChildren(...entries.map(row => new Option(row.label, row.key)));
+        if (!selected) {
+          const placeholder = new Option("選択してください", "");
+          placeholder.disabled = true;
+          select.prepend(placeholder);
+        }
+        select.value = selected;
         select.disabled = window.CARD_OPS_ADMIN.busy();
-        status.textContent =
-          "操作対象：" + select.selectedOptions[0].textContent;
+        status.textContent = selected
+          ? "操作対象：" + select.selectedOptions[0].textContent
+          : "操作する登録者DBを選択してください。";
+        return true;
       } catch (error) {
-        if (ticket === registryEpoch)
-          status.textContent = host.errorText(error);
+        if (ticket !== registryEpoch || !host.authorized()) return;
+        status.textContent = host.errorText(error);
+        retry.hidden = false;
       }
     }
+    retry.onclick = async () => {
+      const page = location.hash.slice(1);
+      if (await activate() && location.hash === "#" + page) host.showPage(page);
+    };
     select.onchange = () => {
       try {
         window.CARD_OPS_ADMIN.changeDatabase(select.value);
@@ -5142,14 +5175,12 @@ try {
     document.addEventListener("ops-admin-busy", (event) => {
       select.disabled = event.detail.busy || select.options.length === 0;
     });
-    document.addEventListener("admin-page-changed", (event) => {
-      activePage = event.detail.page;
-      activate();
-    });
+    document.addEventListener("admin-page-changed", activate);
     document.addEventListener("admin-session-reset", () => {
       registryEpoch++;
       box.hidden = true;
       status.textContent = "";
+      retry.hidden = true;
       syncNotice.textContent = "";
       syncNotice.hidden = true;
       select.replaceChildren();
@@ -5276,6 +5307,8 @@ try {
       message.textContent = "";
       quota.querySelector(".shard-stats").textContent = "";
       form.reset();
+      quota.querySelector("progress").value = 0;
+      quota.querySelector("[data-quota-ratio]").textContent = "";
       locked(true);
     });
     if (host.authorized()) activate();

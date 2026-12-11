@@ -23,7 +23,12 @@
  document.addEventListener('admin-session-reset',()=>{owner='';reset();});
  document.addEventListener('admin-host-ready',tick);document.addEventListener('DOMContentLoaded',tick,{once:true});
  document.addEventListener('admin-page-changed',e=>{if(e.detail.page==='operations'&&valid()&&!dirty)void load();});
- document.addEventListener('admin-page-before-change',e=>{if(working&&e.detail.page!=='operations')e.preventDefault();});
+ document.addEventListener('admin-page-before-change', event => {
+  if (document.getElementById('admin-operations').hidden || event.detail.page === 'operations') return;
+  if (working) event.preventDefault();
+  if (event.detail.page === '__database_switch__' && dirty && !event.defaultPrevented &&
+      !confirm('緊急アップデートに未保存の変更があります。変更を破棄しますか？')) event.preventDefault();
+ });
  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
  document.addEventListener('admin-auth-changed',tick);
  window.CARD_PAGE_LIFECYCLE.watch(()=>{tick();if(panel&&valid()&&!dirty&&!document.getElementById('admin-operations').hidden)void load();});
