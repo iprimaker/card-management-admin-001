@@ -2364,6 +2364,8 @@ try {
               "family",
               "series",
               "songs",
+              "type",
+              "brand",
               "front",
               "back",
             ];
