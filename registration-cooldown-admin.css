@@ -1,0 +1,10 @@
+#signup-cooldown-admin .cooldown-actions{display:flex;flex-wrap:wrap;gap:8px;margin-block:10px}
+#signup-cooldown-admin .cooldown-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:16px}
+#signup-cooldown-admin .cooldown-summary>div{border:1px solid var(--line,#dfe3eb);border-radius:10px;padding:12px;display:grid;gap:4px}
+#signup-cooldown-admin .cooldown-summary span{font-size:.82rem}
+#signup-cooldown-admin .cooldown-summary strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
+#signup-cooldown-admin .cooldown-history{display:grid;gap:0;margin-top:8px}
+#signup-cooldown-admin .cooldown-history>div{display:grid;gap:3px;border-bottom:1px solid var(--line,#dfe3eb);padding:8px 0;font-size:.82rem;overflow-wrap:anywhere}
+#signup-cooldown-admin [data-release-form]{display:grid;gap:8px;margin-block:8px}
+#signup-cooldown-admin [data-mode-state]{font-weight:600}
+@media(min-width:720px){#signup-cooldown-admin .cooldown-summary{grid-template-columns:repeat(4,minmax(0,1fr))}}

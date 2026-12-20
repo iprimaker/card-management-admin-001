@@ -15,6 +15,8 @@
       src="./vendor/supabase.js?v=v181r24-b27f5113a6f7"
     ></script>
     <script defer src="./admin.bundle.js?v=v181r114"></script>
+    <script defer src="./registration-cooldown-admin.js?v=cooldown-candidate-1"></script>
+    <link rel="stylesheet" href="./registration-cooldown-admin.css?v=cooldown-candidate-1">
     <link rel="stylesheet" href="./assets/fonts/statistics/rounded.css?v=v181r57-c48231451cb4">
 <link rel="stylesheet" href="./statistics-export.css?v=v181r57-224f526069a3">
 <script defer src="./assets/vendor/qrcode.js?v=v181r57-79ec86f82856"></script>
@@ -905,6 +907,49 @@
                 </button>
                 <p id="registration-capacity-message" role="status"></p>
               </form>
+            </article>
+            <article class="usage-panel" id="signup-cooldown-admin">
+              <h2>連続登録の制限</h2>
+              <p class="muted">全登録者データベース共通の設定です。同一ブラウザによる短期間の複数登録を抑制します。</p>
+              <p data-mode-state role="status">状態未確認</p>
+              <div class="cooldown-actions">
+                <button type="button" data-refresh>再取得</button>
+                <button type="button" data-enable disabled>有効にする</button>
+                <button type="button" data-disable disabled>無効にする</button>
+              </div>
+              <form data-settings>
+                <div class="registration-capacity-fields">
+                  <label>制限期間（日）<input name="days" type="number" min="1" max="90" required disabled></label>
+                  <label>IPごとの申込上限（1時間）<input name="ip" type="number" min="2" max="100" required disabled></label>
+                  <label>全体の申込上限（1時間）<input name="global" type="number" min="50" max="5000" required disabled></label>
+                </div>
+                <p class="muted">変更は新しい申込から適用します。制限期間の変更は事前周知が必要です。IP判定は信頼できる通信経路の確認後に有効化します。</p>
+                <button class="primary" type="submit" data-save disabled>設定を保存</button>
+              </form>
+              <div class="cooldown-summary" aria-label="登録制限集計">
+                <div><span>本日の登録制限</span><strong data-blocked>—</strong></div>
+                <div><span>本日の通信枠制限</span><strong data-network>—</strong></div>
+                <div><span>確認済み制限対象</span><strong data-active>—</strong></div>
+                <div><span>結果未照合の申込</span><strong data-pending>—</strong></div>
+              </div>
+              <details>
+                <summary>監視集計（過去30日）</summary>
+                <p class="muted">監視は登録を拒否しません。同一ブラウザの登録完了記録に基づく参考値です。</p>
+                <div class="cooldown-summary">
+                  <div><span>監視対象登録</span><strong data-observed>—</strong></div>
+                  <div><span>複数登録の可能性</span><strong data-repeated>—</strong></div>
+                </div>
+              </details>
+              <details>
+                <summary>制限履歴・個別解除</summary>
+                <p class="muted">最新100件。識別情報は表示しません。利用者の照会番号で確認してください。</p>
+                <form data-release-form>
+                  <label>照会番号<input name="receipt" type="text" autocomplete="off" maxlength="36" required disabled></label>
+                  <button type="submit" data-release disabled>個別制限を解除</button>
+                </form>
+                <div class="cooldown-history" data-history></div>
+              </details>
+              <p role="status" aria-live="polite" data-status></p>
             </article>
             <article class="usage-panel" data-qr-global>
               <h2>QRコードの登録上限</h2>
