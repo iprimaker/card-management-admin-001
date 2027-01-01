@@ -89,7 +89,9 @@ switch (document.currentScript.dataset.operation) {
     const current = ++generation;
     setBusy(true); message("ログインを確認中…");
     try {
-      const result = await db.auth.signInWithPassword({ email, password });
+      const captcha = await window.CARD_CAPTCHA.options("admin", $("login-form").querySelector("button[type=submit]"));
+      if (current !== generation) return;
+      const result = await db.auth.signInWithPassword({ email, password, options: captcha });
       $("password").value = "";
       if (result.error) throw Error("ログインできませんでした。新DBに作成したアカウント・メール確認・パスワードを確認してください。");
       await inspect(result.data.session, current);
