@@ -1575,6 +1575,8 @@ try {
       return detail;
     };
     const errorText = (error) => {
+      const captchaMessage = window.CARD_CAPTCHA?.errorMessage(error);
+      if (captchaMessage) return captchaMessage;
       const detail = describeAdminError(error);
       const receipt = window.CARD_DIAGNOSTICS?.feedback(error);
       return receipt && !detail.includes(receipt)
@@ -3756,6 +3758,8 @@ try {
     };
     $("admin-login").onsubmit = async (e) => {
       e.preventDefault();
+      if ($("admin-submit").disabled) return;
+      const password = $("admin-password").value;
       $("admin-submit").disabled = true;
       $("admin-auth-message").textContent = "";
       try {
@@ -3766,9 +3770,11 @@ try {
             "運営用DBに作成した管理者のメールアドレスを入力してください。",
           );
         }
+        const captcha = await window.CARD_CAPTCHA.options("admin", $("admin-submit"));
         const { data, error } = await db.auth.signInWithPassword({
           email,
-          password: $("admin-password").value,
+          password,
+          options: captcha,
         });
         $("admin-password").value = "";
         if (error) throw error;
