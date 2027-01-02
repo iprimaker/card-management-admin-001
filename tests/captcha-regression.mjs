@@ -34,16 +34,16 @@ const document = { createElement: node, head: { append(s) {
 const ctx = vm.createContext({window, document, URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval});
 vm.runInContext(config, ctx); vm.runInContext(script, ctx);
 const captcha = window.CARD_CAPTCHA;
+for (const search of ["", "?captcha-preview=1", "?captcha-preview=0"]) {
+  window.location = {search};
+  vm.runInContext(config, ctx);
+  assert.equal(window.CARD_CAPTCHA_CONFIG.admin.enabled,true);
+  assert.equal(window.CARD_CAPTCHA_CONFIG.main.enabled,false);
+  assert.equal(window.CARD_CAPTCHA_CONFIG.A.enabled,false);
+}
+window.CARD_CAPTCHA_CONFIG = {main:{enabled:false},A:{enabled:false},admin:{enabled:false}};
 for (const key of ["main", "A", "admin"]) assert.equal(Object.keys(await captcha.options(key, anchor)).length, 0);
 assert.equal(loadCount,0);
-window.location = {search:"?captcha-preview=1"};
-vm.runInContext(config, ctx);
-assert.equal(window.CARD_CAPTCHA_CONFIG.admin.enabled,true);
-assert.equal(window.CARD_CAPTCHA_CONFIG.main.enabled,false);
-assert.equal(window.CARD_CAPTCHA_CONFIG.A.enabled,false);
-window.location = {search:"?captcha-preview=0"};
-vm.runInContext(config, ctx);
-assert.equal(window.CARD_CAPTCHA_CONFIG.admin.enabled,false);
 await assert.rejects(captcha.options("unknown",anchor));
 window.CARD_CAPTCHA_CONFIG = {main:{enabled:true,siteKey:"mock-public-key"}, A:{enabled:true,siteKey:"other-public-key"},admin:{enabled:true,siteKey:""}};
 await assert.rejects(captcha.options("admin",anchor));
